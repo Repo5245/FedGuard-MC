@@ -1,0 +1,34 @@
+# FedGuard-MC default configuration
+raw_dir: data/raw                # data/raw/{unsw,cicids,toniot}/*.csv
+processed_dir: data/processed
+results_dir: results
+datasets: [unsw, cicids, toniot] # each dataset = one cloud's flow-sensor format (cloudA/B/C)
+
+# data preparation
+caps: {benign: 60000, attack: 12000}  # max flows kept per harmonised class per dataset
+window: 512                           # flows per graph window
+
+# federation
+clients_per_cloud: 5             # regions / tenants per cloud -> 15 clients total
+dirichlet_alpha: 0.5             # non-IID strength inside a cloud (lower = more skewed)
+rounds: 25
+local_epochs: 1
+lr: 0.002
+prox_mu: 0.01
+eval_every: 5
+
+# model
+hidden: 64
+arch: gnn                        # gnn | mlp
+schema_mode: adapter             # adapter | canonical | union
+
+# drift experiment
+new_class: BruteForce
+stream_steps: 10
+drift_step: 3
+adapt_rounds: 3
+adapt_epochs: 3
+replay_capacity: 40
+
+seeds: [0, 1, 2]
+workers: 7

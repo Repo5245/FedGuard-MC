@@ -1,0 +1,82 @@
+# Local end-to-end stack: federation server + AWS/Azure/GCP clients (on the rehearsal logs),
+# one live detector per cloud, and the dashboard.
+#
+#   python deploy/make_fake_cloud_logs.py      # once, creates data/live_fake/
+#   cp .env.example .env                       # set DASHBOARD_PASSWORD
+#   docker compose up --build
+#   open http://localhost:8501
+#
+# For the real clouds each client + detector runs on its own cloud VM instead (see deploy/DEPLOY.md);
+# point --logs at the folder where that cloud's flow logs are exported.
+x-app: &app
+  build: .
+  image: fedguard-mc:latest
+  env_file: .env
+  volumes:
+    - ./data/live_fake:/app/data/live:ro
+    - ./models:/app/models
+    - ./alerts:/app/alerts
+
+services:
+  server:
+    <<: *app
+    command: python deploy/server.py --address 0.0.0.0:8080 --rounds ${ROUNDS:-10} --min-clients 3
+    ports: ["8080:8080"]
+
+  client-aws:
+    <<: *app
+    depends_on: [server]
+    command: >
+      sh -c "sleep 5 && python deploy/client.py --provider aws --logs '/app/data/live/aws/*.txt'
+      --schedule /app/data/live/attack_schedule.csv --server server:8080 --name aws-1
+      --save-detector /app/models/aws_detector.pt"
+
+  client-azure:
+    <<: *app
+    depends_on: [server]
+    command: >
+      sh -c "sleep 5 && python deploy/client.py --provider azure --logs '/app/data/live/azure/*.json'
+      --schedule /app/data/live/attack_schedule.csv --server server:8080 --name azure-1
+      --save-detector /app/models/azure_detector.pt"
+
+  client-gcp:
+    <<: *app
+    depends_on: [server]
+    command: >
+      sh -c "sleep 5 && python deploy/client.py --provider gcp --logs '/app/data/live/gcp/*.jsonl'
+      --schedule /app/data/live/attack_schedule.csv --server server:8080 --name gcp-1
+      --save-detector /app/models/gcp_detector.pt"
+
+  # detectors wait until their client has finished federated training and saved a bundle
+  detector-aws:
+    <<: *app
+    restart: unless-stopped
+    command: >
+      sh -c "until [ -f /app/models/aws_detector.pt ]; do sleep 10; done;
+      python scripts/live_detect.py --bundle /app/models/aws_detector.pt --logs '/app/data/live/aws/*.txt' --out /app/alerts/aws"
+
+  detector-azure:
+    <<: *app
+    restart: unless-stopped
+    command: >
+      sh -c "until [ -f /app/models/azure_detector.pt ]; do sleep 10; done;
+      python scripts/live_detect.py --bundle /app/models/azure_detector.pt --logs '/app/data/live/azure/*.json' --out /app/alerts/azure"
+
+  detector-gcp:
+    <<: *app
+    restart: unless-stopped
+    command: >
+      sh -c "until [ -f /app/models/gcp_detector.pt ]; do sleep 10; done;
+      python scripts/live_detect.py --bundle /app/models/gcp_detector.pt --logs '/app/data/live/gcp/*.jsonl' --out /app/alerts/gcp"
+
+  dashboard:
+    <<: *app
+    restart: unless-stopped
+    environment:
+      ALERTS_DIR: /app/alerts
+    volumes:
+      - ./alerts:/app/alerts:ro
+      - ./results:/app/results:ro
+      - ./data/processed:/app/data/processed:ro
+    command: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port 8501 -- --config configs/default.yaml
+    ports: ["8501:8501"]

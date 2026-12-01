@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies (CPU-only torch)
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+      - name: Unit + end-to-end tests
+        run: python -m pytest -q tests
+      - name: Synthetic data pipeline (prepare + experiment grid)
+        run: |
+          python scripts/make_synthetic.py
+          python scripts/prepare_data.py --config configs/smoke.yaml
+          python scripts/run_suite.py --config configs/smoke.yaml --suite all --dry
+      - name: Federated deployment rehearsal (server + AWS/Azure/GCP clients) and live detection
+        run: |
+          python deploy/make_fake_cloud_logs.py
+          python deploy/server.py --address 127.0.0.1:8080 --rounds 2 --min-clients 3 > server.log 2>&1 &
+          sleep 5
+          for p in aws:txt azure:json gcp:jsonl; do pv=${p%%:*}; e=${p##*:}
+            python deploy/client.py --provider $pv --logs "data/live_fake/$pv/*.$e" \
+              --schedule data/live_fake/attack_schedule.csv --server 127.0.0.1:8080 --name $pv-1 \
+              --save-detector models/${pv}_detector.pt > client_$pv.log 2>&1 &
+          done
+          wait
+          for p in aws:txt azure:json gcp:jsonl; do pv=${p%%:*}; e=${p##*:}
+            python scripts/live_detect.py --bundle models/${pv}_detector.pt --logs "data/live_fake/$pv/*.$e" \
+              --out alerts/$pv --once
+            test -s alerts/$pv/alerts.jsonl
+          done

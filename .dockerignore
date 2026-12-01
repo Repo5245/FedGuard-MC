@@ -1,0 +1,11 @@
+.venv/
+data/
+results*/
+models/
+alerts/
+.env
+**/__pycache__/
+.git/
+deploy/terraform/
+deploy/certs/
+*.tfstate*

@@ -1,0 +1,34 @@
+.venv/
+__pycache__/
+data/
+results*/
+logs_*.txt
+server_reputation_log.npy
+deploy/certs/
+**/.terraform/
+*.tfstate*
+attack_schedule.csv
+
+# runtime outputs and secrets
+.env
+alerts/
+models/
+logs_*.txt
+server_reputation_log.npy
+.pytest_cache/
+federation/
+logs/
+
+# Terraform state, plans and logs (contain IPs, keys, account ids)
+*.tfplan
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+deploy/terraform/plan_*.txt
+
+# real-cloud run outputs (contain cloud IPs) and local tooling
+alerts_real*/
+federation_real/
+.claude/
+.~lock.*#
