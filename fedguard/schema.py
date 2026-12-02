@@ -279,7 +279,10 @@ def from_gcp_vpc_flow_logs(entries: list[dict]) -> tuple[pd.DataFrame, pd.DataFr
                         src_bytes=j.get("bytes_sent"), src_pkts=j.get("packets_sent"),
                         rtt=j.get("rtt_msec"), reporter=j.get("reporter")))
     raw = pd.DataFrame(out)
-    st, en = pd.to_datetime(raw["start"], utc=True), pd.to_datetime(raw["end"], utc=True)
+    # format="ISO8601" accepts timestamps both with and without fractional seconds; without it, pandas
+    # locks onto the first row's format (real GCP logs carry microseconds) and rejects rows that lack them.
+    st, en = (pd.to_datetime(raw["start"], utc=True, format="ISO8601"),
+              pd.to_datetime(raw["end"], utc=True, format="ISO8601"))
     d = pd.DataFrame({
         "ts": st.dt.tz_localize(None), "src_ip": raw["src_ip"], "dst_ip": raw["dst_ip"], "label": 0,
         "duration": (en - st).dt.total_seconds(), "src_bytes": pd.to_numeric(raw["src_bytes"], errors="coerce"),
